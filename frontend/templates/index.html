@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>肝脏肿瘤分割可视化系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="container-fluid">
+        <header class="text-center my-4">
+            <h1>肝脏肿瘤分割可视化系统</h1>
+        </header>
+
+        <div class="row">
+            <!-- 左侧控制区 -->
+            <div class="col-md-3">
+                <!-- 数据上传区 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0">数据输入</h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="uploadForm" enctype="multipart/form-data">
+                            <div class="mb-3">
+                                <label for="ctFile" class="form-label">CT数据文件 (.nii/.nii.gz)</label>
+                                <input type="file" class="form-control" id="ctFile" name="ct_file" accept=".nii,.nii.gz" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="maskFile" class="form-label">标注文件 (.nii/.nii.gz)</label>
+                                <input type="file" class="form-control" id="maskFile" name="mask_file" accept=".nii,.nii.gz" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100">上传数据</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 模型选择区 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-success text-white">
+                        <h5 class="mb-0">模型选择</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label">选择分割模型</label>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="modelSelect" id="modelUnet" value="unet" checked>
+                                <label class="form-check-label" for="modelUnet">
+                                    UNet++ (肝脏分割模型)
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="modelSelect" id="modelResunet" value="resunet">
+                                <label class="form-check-label" for="modelResunet">
+                                    ResUNet (肿瘤分割模型)
+                                </label>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">分割模式</label>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="segmentMode" id="modeSingle" value="single" checked>
+                                <label class="form-check-label" for="modeSingle">
+                                    单模型分割
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="segmentMode" id="modeDual" value="dual">
+                                <label class="form-check-label" for="modeDual">
+                                    双模型分割
+                                </label>
+                            </div>
+                        </div>
+                        <button id="runSegmentation" class="btn btn-success w-100" disabled>运行分割</button>
+                    </div>
+                </div>
+
+                <!-- 切片选择区 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-info text-white">
+                        <h5 class="mb-0">切片选择</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <button id="prevSlice" class="btn btn-sm btn-outline-secondary" disabled>上一张</button>
+                                <span id="sliceInfo" class="badge bg-secondary">0/0</span>
+                                <button id="nextSlice" class="btn btn-sm btn-outline-secondary" disabled>下一张</button>
+                            </div>
+                        </div>
+                        <div class="thumbnails-container" id="thumbnailsContainer">
+                            <!-- 缩略图将通过JavaScript动态加载 -->
+                            <div class="text-center text-muted">请先上传数据</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧展示区 -->
+            <div class="col-md-9">
+                <!-- 原始CT和真实分割结果展示 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-dark text-white">
+                        <h5 class="mb-0">原始CT和真实分割结果</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="image-container">
+                                    <h6 class="text-center">原始CT切片</h6>
+                                    <div class="image-wrapper">
+                                        <img id="currentSliceImage" src="{{ url_for('static', filename='images/placeholder.png') }}" alt="原始CT切片" class="img-fluid">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="image-container">
+                                    <h6 class="text-center">真实分割结果</h6>
+                                    <div class="image-wrapper">
+                                        <img id="groundTruthImage" src="{{ url_for('static', filename='images/placeholder.png') }}" alt="真实分割结果" class="img-fluid">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 模型分割结果和对比展示 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-warning text-dark">
+                        <h5 class="mb-0">模型分割结果和对比</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="image-container">
+                                    <h6 class="text-center">模型分割结果</h6>
+                                    <div class="image-wrapper">
+                                        <img id="segmentationResult" src="{{ url_for('static', filename='images/placeholder.png') }}" alt="模型分割结果" class="img-fluid">
+                                    </div>
+                                    <!-- 直接在网页上显示颜色标注图例 -->
+                                    <div class="color-legend mt-3">
+                                        <h6 class="text-center">颜色标注说明</h6>
+                                        <div class="d-flex justify-content-center flex-wrap">
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: green;"></span>
+                                                <span class="legend-text">肝脏</span>
+                                            </div>
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: purple;"></span>
+                                                <span class="legend-text">肿瘤</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="image-container">
+                                    <h6 class="text-center">结果对比</h6>
+                                    <div class="image-wrapper">
+                                        <img id="comparisonImage" src="{{ url_for('static', filename='images/placeholder.png') }}" alt="结果对比" class="img-fluid">
+                                    </div>
+                                    <!-- 直接在网页上显示颜色标注图例 -->
+                                    <div class="color-legend mt-3">
+                                        <h6 class="text-center">颜色标注说明</h6>
+                                        <div class="d-flex justify-content-center flex-wrap">
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: green;"></span>
+                                                <span class="legend-text">漏检肝脏</span>
+                                            </div>
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: purple;"></span>
+                                                <span class="legend-text">漏检肿瘤</span>
+                                            </div>
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: blue;"></span>
+                                                <span class="legend-text">错误肝脏预测</span>
+                                            </div>
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: #663399;"></span>
+                                                <span class="legend-text">错误肿瘤预测</span>
+                                            </div>
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: yellow;"></span>
+                                                <span class="legend-text">正确肝脏预测</span>
+                                            </div>
+                                            <div class="legend-item mx-2">
+                                                <span class="color-box" style="background-color: lightblue;"></span>
+                                                <span class="legend-text">正确肿瘤预测</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 评估指标展示 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-secondary text-white">
+                        <h5 class="mb-0">分割评估指标</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="metrics-chart-container">
+                                    <canvas id="metricsChart"></canvas>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="metrics-table">
+                                    <table class="table table-bordered">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>指标名称</th>
+                                                <th>数值</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td>Dice系数</td>
+                                                <td id="diceValue">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td>IoU</td>
+                                                <td id="iouValue">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td>精确度</td>
+                                                <td id="precisionValue">-</td>
+                                            </tr>
+                                            <tr>
+                                                <td>召回率</td>
+                                                <td id="recallValue">-</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 训练指标图表 -->
+                <div class="card mb-4">
+                    <div class="card-header bg-info text-white">
+                        <h5 class="mb-0">训练指标对比</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-12">
+                                <div class="chart-container">
+                                    {% if chart_html %}
+                                        {{ chart_html|safe }}
+                                    {% else %}
+                                        <div class="alert alert-warning">暂无训练指标数据</div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
